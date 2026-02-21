@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Salar Local Brain</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <!-- Tailwind CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- React + ReactDOM CDN -->
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+</head>
+<body class="bg-[#0d1117] text-slate-300 font-sans">
+  <div id="root"></div>
+
+  <!-- Your React App Code -->
+  <script type="text/javascript">
+  const { useState, useEffect, useMemo } = React;
+
+  const App = () => {
+    const [memory, setMemory] = useState([]);
+    const [view, setView] = useState('processor');
+    const [searchQuery, setSearchQuery] = useState('');
+    const [processing, setProcessing] = useState(false);
+
+    useEffect(() => {
+      const savedData = localStorage.getItem('salar_brain_v2');
+      if (savedData) {
+        try { setMemory(JSON.parse(savedData)); } 
+        catch(e){ console.error(e); }
+      }
+    }, []);
+
+    const updateMemory = (newData) => {
+      setMemory(newData);
+      localStorage.setItem('salar_brain_v2', JSON.stringify(newData));
+    };
+
+    const handleBulkUpload = (e) => {
+      const file = e.target.files[0];
+      if(!file) return;
+      const reader = new FileReader();
+      reader.onload = (evt) => {
+        const rows = evt.target.result.split(/\r?\n/).filter(l=>l.trim());
+        const newItems = rows.slice(1).map(row=>{
+          const cells=row.split(',').map(c=>c.trim());
+          return { id: crypto.randomUUID(), desc: cells[0]||'Unknown Item', unit: cells[1]||'EA', hours: parseFloat(cells[2])||0, cost: parseFloat(cells[3])||0, createdAt: new Date().toISOString() };
+        }).filter(item=>item.desc!=='Unknown Item');
+        updateMemory([...memory, ...newItems]);
+        alert(`Brain updated with ${newItems.length} new items.`);
+        e.target.value='';
+      };
+      reader.readAsText(file);
+    };
+
+    const processEstimate = (e) => {
+      const file = e.target.files[0];
+      if(!file) return;
+      setProcessing(true);
+      const reader = new FileReader();
+      reader.onload = (evt)=>{
+        const rows=evt.target.result.split(/\r?\n/).filter(l=>l.trim());
+        const headers = rows[0].split(',').map(h=>h.trim());
+        const descIdx = headers.findIndex(h=>/item|desc/i.test(h));
+        const qtyIdx = headers.findIndex(h=>/qty|quant/i.test(h));
+        const results=[[ "Item","Quantity","Matched Unit","Unit Cost","Unit Man Hours","Total Material Cost","Total Man Hours","Status" ]];
+        rows.slice(1).forEach(row=>{
+          const cells=row.split(',').map(c=>c.trim());
+          const rowDesc = cells[descIdx]||"";
+          const rowQty = parseFloat(cells[qtyIdx])||1;
+          const match = memory.find(m=> rowDesc.toLowerCase().includes(m.desc.toLowerCase()) || m.desc.toLowerCase().includes(rowDesc.toLowerCase()));
+          if(match){
+            const totalCost = (match.cost*rowQty).toFixed(2);
+            const totalHours = (match.hours*rowQty).toFixed(2);
+            results.push([rowDesc,rowQty,match.unit,match.cost,match.hours,totalCost,totalHours,"MATCHED"]);
+          } else {
+            results.push([rowDesc,rowQty,"N/A",0,0,0,0,"MISSING"]);
+          }
+        });
+        const csvContent = results.map(e=>e.join(",")).join("\n");
+        const blob = new Blob([csvContent],{type:'text/csv;charset=utf-8;'});
+        const link=document.createElement("a");
+        link.href=URL.createObjectURL(blob);
+        link.setAttribute("download",`Processed_${file.name}`);
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        setProcessing(false);
+        e.target.value='';
+      };
+      reader.readAsText(file);
+    };
+
+    const deleteItem = (id)=>updateMemory(memory.filter(m=>m.id!==id));
+    const filteredMemory = useMemo(()=>searchQuery?memory.filter(m=>m.desc.toLowerCase().includes(searchQuery.toLowerCase())):memory,[memory,searchQuery]);
+
+    const Card = ({children,className=""})=><div className={`bg-[#161b22] border border-slate-800 rounded-2xl p-6 ${className}`}>{children}</div>;
+
+    return (
+      React.createElement("div",{className:"min-h-screen p-4 md:p-8"},
+        React.createElement("header",{className:"max-w-6xl mx-auto flex flex-col md:flex-row justify-between items-center mb-12 gap-6"},
+          React.createElement("h1",null,"Salar Local Brain")
+        ),
+        React.createElement("main",{className:"max-w-6xl mx-auto"},
+          React.createElement(Card,null,
+            React.createElement("input",{type:"file",accept:".csv",onChange:processEstimate}),
+            React.createElement("input",{type:"file",accept:".csv",onChange:handleBulkUpload})
+          )
+        )
+      )
+    );
+  };
+
+  ReactDOM.createRoot(document.getElementById("root")).render(React.createElement(App));
+  </script>
+</body>
+</html>
